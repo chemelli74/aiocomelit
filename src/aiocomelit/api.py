@@ -6,7 +6,7 @@
 import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http import HTTPStatus
 from http.cookies import SimpleCookie
@@ -53,6 +53,7 @@ class ComelitDeviceObject:
     zone: str
     power: float
     power_unit: str = WATT
+    additional_val: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -284,9 +285,9 @@ class ComelitHttpApi(ComelitCommonApi):
         area: ComelitVedoAreaObject,
     ) -> AlarmAreaState:
         """Translate AREA status."""
-        for field in ALARM_AREA_STATUS:
-            if getattr(area, field):
-                return ALARM_AREA_STATUS[field]
+        for status_field in ALARM_AREA_STATUS:
+            if getattr(area, status_field):
+                return ALARM_AREA_STATUS[status_field]
 
         return AlarmAreaState.DISARMED
 
