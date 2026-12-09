@@ -9,7 +9,21 @@
               "id": "DOM#LT#1#1",
               "data": {
                 "descrizione": "Living Room Light",
+                "type": 3,
+                "sub_type": 1,
                 "status": "1"
+              }
+            }
+          },
+          {
+            "data": {
+              "id": "DOM#LT#1#6",
+              "data": {
+                "descrizione": "Dimmable Light",
+                "type": 3,
+                "sub_type": 4,
+                "status": "1",
+                "bright": "128"
               }
             }
           },
@@ -18,7 +32,8 @@
               "id": "DOM#BL#1#2",
               "data": {
                 "descrizione": "Living Room Shutter",
-                "status": "1"
+                "status": "1",
+                "position": "191"
               }
             }
           },
@@ -29,9 +44,50 @@
                 "descrizione": "Living Room Thermostat",
                 "sub_type": 16,
                 "status": "1",
+                "auto_man": "1",
+                "powerst": "1",
                 "est_inv": "1",
                 "temperatura": "227",
-                "soglia_attiva": "220"
+                "soglia_attiva": "220",
+                "umidita": "45",
+                "num_moduloE": "1",
+                "num_moduloE_ana": "0",
+                "num_moduloIE": "0",
+                "num_moduloIE_ana": "0"
+              }
+            }
+          },
+          {
+            "data": {
+              "id": "DOM#CL#1#7",
+              "data": {
+                "descrizione": "Bedroom Thermostat",
+                "sub_type": 12,
+                "status": "0",
+                "auto_man": "6",
+                "powerst": "0",
+                "est_inv": "1",
+                "temperatura": "205",
+                "soglia_attiva": "190",
+                "num_moduloE": "0",
+                "num_moduloE_ana": "0",
+                "num_moduloIE": "0",
+                "num_moduloIE_ana": "0"
+              }
+            }
+          },
+          {
+            "data": {
+              "id": "DOM#CL#1#8",
+              "data": {
+                "descrizione": "Office Thermostat",
+                "sub_type": 12,
+                "status": "0",
+                "auto_man": "2",
+                "powerst": "0",
+                "est_inv": "0",
+                "temperatura": "251",
+                "soglia_attiva": "240"
               }
             }
           },

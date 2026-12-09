@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import zlib
 from typing import TYPE_CHECKING, Any, Self
 
 import aiomqtt
@@ -23,6 +25,20 @@ from tests.conftest import call_private_async, get_private_attr
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
+
+
+LIGHT_ID = "DOM#LT#1#1"
+DIMMER_ID = "DOM#LT#1#6"
+COVER_ID = "DOM#BL#1#2"
+CLIMA_ID = "DOM#CL#1#3"
+CLIMA_OFF_ID = "DOM#CL#1#7"
+CLIMA_MANUAL_ID = "DOM#CL#1#8"
+OTHER_ID = "DOM#LD#1#4"
+SCENARIO_ID = "GEN#SC#1#5"
+
+
+def _index(element_id: str) -> int:
+    return zlib.crc32(element_id.encode())
 
 
 class _Disconnect:
@@ -210,30 +226,113 @@ async def test_get_all_devices(
     assert set(devices) == {CLIMATE, COVER, LIGHT, IRRIGATION, OTHER, SCENARIO}
     assert devices[IRRIGATION] == {}
 
-    light = devices[LIGHT][0]
+    light = devices[LIGHT][_index(LIGHT_ID)]
     assert light.name == "Living Room Light"
     assert light.status == 1
     assert light.human_status == "on"
     assert light.type == LIGHT
+    assert light.additional_val == {}
 
-    cover = devices[COVER][0]
+    dimmer = devices[LIGHT][_index(DIMMER_ID)]
+    assert dimmer.name == "Dimmable Light"
+    assert dimmer.additional_val == {"brightness": 128}
+
+    cover = devices[COVER][_index(COVER_ID)]
     assert cover.status == 1
     assert cover.human_status == "opening"
+    assert cover.additional_val == {"position": 75}
 
-    other = devices[OTHER][0]
+    other = devices[OTHER][_index(OTHER_ID)]
     assert other.name == "Garage Socket"
     assert other.status == 1
 
-    scenario = devices[SCENARIO][0]
+    scenario = devices[SCENARIO][_index(SCENARIO_ID)]
     assert scenario.name == "Good Night Scene"
 
-    clima = devices[CLIMATE][0]
-    assert clima.status == 1
-    assert clima.val == [
-        [227, 1, "U", "M", 220, 0, 0, "B"],
-        [0, 0, "O", "A", 0, 0, 0, "N"],
-        [0, 0],
+
+@pytest.mark.parametrize(
+    ("element_id", "status", "clima_val", "additional_val"),
+    [
+        pytest.param(
+            CLIMA_ID,
+            1,
+            [227, 1, "U", "A", 220, 0, 0, "B"],
+            {"supports_cooling": True, "humidity": 45.0},
+            id="auto_heating",
+        ),
+        pytest.param(
+            CLIMA_OFF_ID,
+            0,
+            [205, 0, "O", "M", 190, 0, 0, "B"],
+            {"supports_cooling": False},
+            id="off_manual_heating_only",
+        ),
+        pytest.param(
+            CLIMA_MANUAL_ID,
+            1,
+            [251, 0, "L", "M", 240, 0, 0, "B"],
+            {"supports_cooling": True},
+            id="manual_idle_no_output_fields",
+        ),
+    ],
+)
+async def test_get_all_devices_climate(
+    mqtt_clients: list[FakeMqttClient],
+    fixture_loader: Callable[[str], dict[str, Any]],
+    element_id: str,
+    status: int,
+    clima_val: list[Any],
+    additional_val: dict[str, Any],
+) -> None:
+    """Test climate zones map auto_man, powerst, cooling outputs and humidity."""
+    api = _make_api()
+    await api.login()
+    mqtt_clients[0].status_elements = fixture_loader("hub/status_elements")["elements"]
+
+    devices = await api.get_all_devices()
+
+    clima = devices[CLIMATE][_index(element_id)]
+    assert clima.status == status
+    assert clima.val == [clima_val, [0, 0, "O", "A", 0, 0, 0, "N"], [0, 0]]
+    assert clima.additional_val == additional_val
+
+
+async def test_get_all_devices_index_is_stable(
+    mqtt_clients: list[FakeMqttClient],
+    fixture_loader: Callable[[str], dict[str, Any]],
+) -> None:
+    """Test indexes depend on the element id, not on the Hub's list order."""
+    elements = fixture_loader("hub/status_elements")["elements"]
+    inner = elements[0]["data"]["elements"]
+
+    first_api = _make_api()
+    await first_api.login()
+    mqtt_clients[0].status_elements = elements
+    first = await first_api.get_all_devices()
+
+    inner.reverse()
+    second_api = _make_api()
+    await second_api.login()
+    mqtt_clients[1].status_elements = elements
+    second = await second_api.get_all_devices()
+
+    assert first == second
+    assert set(first[LIGHT]) == {_index(LIGHT_ID), _index(DIMMER_ID)}
+
+
+async def test_get_all_devices_index_collision_raises(
+    mqtt_clients: list[FakeMqttClient],
+) -> None:
+    """Test two element ids with the same CRC32 are reported, not merged."""
+    api = _make_api()
+    await api.login()
+    mqtt_clients[0].status_elements = [
+        {"id": "DOM#LT#90#47174", "data": {"descrizione": "First"}},
+        {"id": "DOM#LT#25376766", "data": {"descrizione": "Second"}},
     ]
+
+    with pytest.raises(CannotRetrieveData):
+        await api.get_all_devices()
 
 
 async def test_get_all_devices_timeout(
@@ -253,9 +352,9 @@ async def test_get_all_devices_timeout(
 @pytest.mark.parametrize(
     ("device_type", "expected_obj_id"),
     [
-        (LIGHT, "DOM#LT#1#1"),
-        (COVER, "DOM#BL#1#2"),
-        (OTHER, "DOM#LD#1#4"),
+        (LIGHT, LIGHT_ID),
+        (COVER, COVER_ID),
+        (OTHER, OTHER_ID),
     ],
     ids=["light", "cover", "other"],
 )
@@ -272,7 +371,7 @@ async def test_set_device_status_on_off(
     await api.get_all_devices()
     mqtt_clients[0].published.clear()
 
-    assert await api.set_device_status(device_type, 0, 1) is True
+    assert await api.set_device_status(device_type, _index(expected_obj_id), 1) is True
 
     _topic, data = mqtt_clients[0].published[-1]
     assert data["obj_id"] == expected_obj_id
@@ -291,10 +390,10 @@ async def test_set_device_status_scenario(
     await api.get_all_devices()
     mqtt_clients[0].published.clear()
 
-    assert await api.set_device_status(SCENARIO, 0, 0) is True
+    assert await api.set_device_status(SCENARIO, _index(SCENARIO_ID), 0) is True
 
     _topic, data = mqtt_clients[0].published[-1]
-    assert data["obj_id"] == "GEN#SC#1#5"
+    assert data["obj_id"] == SCENARIO_ID
     assert data["act_type"] == 1000
     assert data["act_params"] == []
 
@@ -333,10 +432,10 @@ async def test_set_clima_status_state(
     await api.get_all_devices()
     mqtt_clients[0].published.clear()
 
-    assert await api.set_clima_status(0, action) is True
+    assert await api.set_clima_status(_index(CLIMA_ID), action) is True
 
     _topic, data = mqtt_clients[0].published[-1]
-    assert data["obj_id"] == "DOM#CL#1#3"
+    assert data["obj_id"] == CLIMA_ID
     assert data["act_type"] == expected_act_type
     assert data["act_params"] == expected_act_params
 
@@ -352,28 +451,95 @@ async def test_set_clima_status_set_temperature(
     await api.get_all_devices()
     mqtt_clients[0].published.clear()
 
-    assert await api.set_clima_status(0, "set", 21.5) is True
+    assert await api.set_clima_status(_index(CLIMA_ID), "set", 21.5) is True
 
     _topic, data = mqtt_clients[0].published[-1]
     assert data["act_type"] == 2
     assert data["act_params"] == [215]
 
 
-@pytest.mark.parametrize("action", ["auto", "man", "on"])
-async def test_set_clima_status_unsupported_actions_are_noop(
+@pytest.mark.parametrize(
+    ("element_id", "action", "expected_mode"),
+    [
+        pytest.param(CLIMA_ID, "auto", 1, id="auto"),
+        pytest.param(CLIMA_ID, "man", 2, id="manual"),
+        pytest.param(CLIMA_ID, "on", 1, id="on_keeps_auto"),
+        pytest.param(CLIMA_OFF_ID, "on", 2, id="on_keeps_manual"),
+    ],
+)
+async def test_set_clima_status_mode(
     mqtt_clients: list[FakeMqttClient],
     fixture_loader: Callable[[str], dict[str, Any]],
+    element_id: str,
     action: str,
+    expected_mode: int,
 ) -> None:
-    """Test auto/manual/on clima actions no-op (unsupported by the Hub)."""
+    """Test auto/manual/on clima actions switch the zone mode with act_type 13."""
     api = _make_api()
     await api.login()
     mqtt_clients[0].status_elements = fixture_loader("hub/status_elements")["elements"]
     await api.get_all_devices()
     mqtt_clients[0].published.clear()
 
-    assert await api.set_clima_status(0, action) is True
-    assert mqtt_clients[0].published == []
+    assert await api.set_clima_status(_index(element_id), action) is True
+
+    _topic, data = mqtt_clients[0].published[-1]
+    assert data["obj_id"] == element_id
+    assert data["act_type"] == 13
+    assert data["act_params"] == [expected_mode]
+
+
+async def test_set_cover_position(
+    mqtt_clients: list[FakeMqttClient],
+    fixture_loader: Callable[[str], dict[str, Any]],
+) -> None:
+    """Test set_cover_position scales 0-100 to the Hub's 0-255 range."""
+    api = _make_api()
+    await api.login()
+    mqtt_clients[0].status_elements = fixture_loader("hub/status_elements")["elements"]
+    await api.get_all_devices()
+    mqtt_clients[0].published.clear()
+
+    assert await api.set_cover_position(_index(COVER_ID), 40) is True
+
+    _topic, data = mqtt_clients[0].published[-1]
+    assert data["obj_id"] == COVER_ID
+    assert data["act_type"] == 52
+    assert data["act_params"] == [102]
+
+
+async def test_set_light_brightness(
+    mqtt_clients: list[FakeMqttClient],
+    fixture_loader: Callable[[str], dict[str, Any]],
+) -> None:
+    """Test set_light_brightness publishes the dimmer action."""
+    api = _make_api()
+    await api.login()
+    mqtt_clients[0].status_elements = fixture_loader("hub/status_elements")["elements"]
+    await api.get_all_devices()
+    mqtt_clients[0].published.clear()
+
+    assert await api.set_light_brightness(_index(DIMMER_ID), 200) is True
+
+    _topic, data = mqtt_clients[0].published[-1]
+    assert data["obj_id"] == DIMMER_ID
+    assert data["act_type"] == 11
+    assert data["act_params"] == [200, -1]
+
+
+async def test_login_does_not_log_password(
+    mqtt_clients: list[FakeMqttClient],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test the Hub password is redacted from the publish debug log."""
+    caplog.set_level(logging.DEBUG)
+    api = _make_api()
+
+    await api.login()
+
+    assert mqtt_clients[0].published[1][1]["password"] == "hubpass"  # noqa: S105
+    assert "hubpass" not in caplog.text
+    assert "**REDACTED**" in caplog.text
 
 
 async def test_set_humidity_status_is_always_noop(
@@ -398,7 +564,7 @@ async def test_get_device_status(
     mqtt_clients[0].status_elements = fixture_loader("hub/status_elements")["elements"]
     await api.get_all_devices()
 
-    assert await api.get_device_status(LIGHT, 0) == 1
+    assert await api.get_device_status(LIGHT, _index(LIGHT_ID)) == 1
 
     with pytest.raises(CannotRetrieveData):
         await api.get_device_status(LIGHT, 99)
@@ -504,13 +670,16 @@ async def test_get_all_devices_handles_nested_groups_and_odd_status(
     ]
 
     await api.get_all_devices()
-    # Second poll reuses the indexes assigned on first sight
+    # Second poll reuses the indexes of the elements already seen
     devices = await api.get_all_devices()
 
-    assert devices[LIGHT] == {0: devices[LIGHT][0]}
-    assert devices[LIGHT][0].name == "Nested Light"
-    assert devices[COVER][0].status == 0
-    assert devices[COVER][0].human_status == "stopped"
+    light_index = _index("DOM#LT#2#1")
+    cover = devices[COVER][_index("DOM#BL#2#2")]
+    assert devices[LIGHT] == {light_index: devices[LIGHT][light_index]}
+    assert devices[LIGHT][light_index].name == "Nested Light"
+    assert cover.status == 0
+    assert cover.human_status == "stopped"
+    assert cover.additional_val == {}
     assert devices[CLIMATE] == {}
     assert devices[OTHER] == {}
 

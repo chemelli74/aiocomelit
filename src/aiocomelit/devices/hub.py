@@ -5,6 +5,7 @@
 
 import asyncio
 import contextlib
+import zlib
 from typing import Any, cast
 
 import aiomqtt
@@ -34,6 +35,21 @@ from aiocomelit.const import (
 from aiocomelit.exceptions import CannotAuthenticate, CannotConnect, CannotRetrieveData
 
 _DEVICE_TYPES = (CLIMATE, COVER, LIGHT, IRRIGATION, OTHER, SCENARIO)
+
+_CLIMA_AUTO = 1
+_CLIMA_MANUAL = 2
+_CLIMA_OFF_AUTO = 5
+_CLIMA_OFF_MANUAL = 6
+# Heating-only zones report "0" for all of these cooling output modules
+_COOLING_OUTPUT_FIELDS = (
+    "num_moduloE",
+    "num_moduloE_ana",
+    "num_moduloIE",
+    "num_moduloIE_ana",
+)
+_DIMMER_TYPE = 3
+_DIMMER_SUB_TYPE = 4
+_HUB_POSITION_MAX = 255
 
 
 class ComelitHubApi(ComelitCommonApi):
@@ -73,7 +89,7 @@ class ComelitHubApi(ComelitCommonApi):
         self._devices: dict[str, dict[int, ComelitDeviceObject]] = {
             dev_type: {} for dev_type in _DEVICE_TYPES
         }
-        self._element_index: dict[str, dict[str, int]] = {
+        self._element_ids: dict[str, dict[int, str]] = {
             dev_type: {} for dev_type in _DEVICE_TYPES if dev_type != IRRIGATION
         }
 
@@ -88,7 +104,10 @@ class ComelitHubApi(ComelitCommonApi):
             "agent_id": self._agent_id,
             "sessiontoken": self._session_token,
         }
-        _LOGGER.debug("[%s] Publishing %s", self._logging, payload)
+        log_payload = payload
+        if "password" in payload:
+            log_payload = {**payload, "password": "**REDACTED**"}
+        _LOGGER.debug("[%s] Publishing %s", self._logging, log_payload)
         try:
             await self._client.publish(self._topic_rx, orjson.dumps(payload))
         except aiomqtt.MqttError as exc:
@@ -144,18 +163,24 @@ class ComelitHubApi(ComelitCommonApi):
             self._status_event.set()
 
     def _get_index(self, device_type: str, element_id: str) -> int:
-        """Return the stable integer index assigned to a Hub element id."""
-        mapping = self._element_index[device_type]
-        if element_id not in mapping:
-            mapping[element_id] = len(mapping)
-        return mapping[element_id]
+        """Return the integer index derived from a Hub element id."""
+        index = zlib.crc32(element_id.encode())
+        known_id = self._element_ids[device_type].setdefault(index, element_id)
+        if known_id != element_id:
+            raise CannotRetrieveData(
+                f"{device_type} elements {known_id} and {element_id} "
+                f"share index {index}"
+            )
+        return index
 
     def _id_for_index(self, device_type: str, index: int) -> str:
-        """Return the Hub element id assigned to an integer index."""
-        for element_id, idx in self._element_index[device_type].items():
-            if idx == index:
-                return element_id
-        raise CannotRetrieveData(f"Unknown {device_type} device index {index}")
+        """Return the Hub element id for an integer index."""
+        try:
+            return self._element_ids[device_type][index]
+        except KeyError as exc:
+            raise CannotRetrieveData(
+                f"Unknown {device_type} device index {index}"
+            ) from exc
 
     def _update_devices(self, elements: list[dict[str, Any]]) -> None:
         """Walk the Hub's logical element tree, populating self._devices."""
@@ -192,6 +217,12 @@ class ComelitHubApi(ComelitCommonApi):
         """Add or update a light device."""
         index = self._get_index(LIGHT, element_id)
         status = int(data.get("status", STATE_OFF))
+        additional_val: dict[str, Any] = {}
+        if (
+            int(data.get("type", 0)) == _DIMMER_TYPE
+            and int(data.get("sub_type", 0)) == _DIMMER_SUB_TYPE
+        ):
+            additional_val["brightness"] = int(data.get("bright", 0))
         self._devices[LIGHT][index] = ComelitDeviceObject(
             index=index,
             name=data.get("descrizione", ""),
@@ -202,6 +233,7 @@ class ComelitHubApi(ComelitCommonApi):
             protected=0,
             zone="",
             power=0.0,
+            additional_val=additional_val,
         )
 
     def _update_cover(self, element_id: str, data: dict[str, Any]) -> None:
@@ -210,6 +242,11 @@ class ComelitHubApi(ComelitCommonApi):
         status = int(data.get("status", 0))
         if status not in (0, 1, 2):
             status = 0
+        additional_val: dict[str, Any] = {}
+        if "position" in data:
+            additional_val["position"] = round(
+                int(data["position"]) * 100 / _HUB_POSITION_MAX
+            )
         self._devices[COVER][index] = ComelitDeviceObject(
             index=index,
             name=data.get("descrizione", ""),
@@ -220,6 +257,7 @@ class ComelitHubApi(ComelitCommonApi):
             protected=0,
             zone="",
             power=0.0,
+            additional_val=additional_val,
         )
 
     def _update_switch(self, element_id: str, data: dict[str, Any]) -> None:
@@ -241,19 +279,19 @@ class ComelitHubApi(ComelitCommonApi):
     def _update_climate(self, element_id: str, data: dict[str, Any]) -> None:
         """Add or update a climate device."""
         index = self._get_index(CLIMATE, element_id)
-        active = bool(int(data.get("status", 0)))
+        auto_man = int(data.get("auto_man", _CLIMA_OFF_AUTO))
+        enabled = auto_man not in (_CLIMA_OFF_AUTO, _CLIMA_OFF_MANUAL)
+        heating = bool(int(data.get("powerst", 0)))
         is_winter = bool(int(data.get("est_inv", 0)))
-        mode_char = "O" if not active else ("U" if is_winter else "L")
+        mode_char = "O" if not enabled else ("U" if is_winter else "L")
         raw_temp = data.get("temperatura")
         raw_target = data.get("soglia_attiva")
 
-        # Auto/manual preset switching isn't supported by the Hub protocol
-        # (see set_clima_status), so always report "manual" here too.
         clima_val = [
             round(float(raw_temp)) if raw_temp is not None else 0,
-            int(active),
+            int(heating),
             mode_char,
-            "M",
+            "A" if auto_man in (_CLIMA_AUTO, _CLIMA_OFF_AUTO) else "M",
             round(float(raw_target)) if raw_target is not None else 0,
             0,
             0,
@@ -261,16 +299,28 @@ class ComelitHubApi(ComelitCommonApi):
         ]
         humi_val = [0, 0, "O", "A", 0, 0, 0, "N"]
 
+        cooling_outputs = [
+            str(data[key]).strip() for key in _COOLING_OUTPUT_FIELDS if key in data
+        ]
+        additional_val: dict[str, Any] = {
+            # Zones without any cooling output field keep cooling available
+            "supports_cooling": not cooling_outputs
+            or any(value not in ("", "0") for value in cooling_outputs),
+        }
+        if "umidita" in data:
+            additional_val["humidity"] = float(data["umidita"])
+
         self._devices[CLIMATE][index] = ComelitDeviceObject(
             index=index,
             name=data.get("descrizione", ""),
-            status=int(active),
-            human_status="on" if active else "off",
+            status=int(enabled),
+            human_status="on" if enabled else "off",
             type=CLIMATE,
             val=[clima_val, humi_val, [0, 0]],
             protected=0,
             zone="",
             power=0.0,
+            additional_val=additional_val,
         )
 
     def _update_scenario(self, element_id: str, data: dict[str, Any]) -> None:
@@ -381,7 +431,7 @@ class ComelitHubApi(ComelitCommonApi):
             1 = on/open
 
         """
-        if device_type not in self._element_index:
+        if device_type not in self._element_ids:
             _LOGGER.debug(
                 "[%s] %s devices are not supported by the Hub protocol, ignoring",
                 self._logging,
@@ -423,15 +473,48 @@ class ComelitHubApi(ComelitCommonApi):
                 f"No cached status for {device_type}[{index}]"
             ) from exc
 
+    async def set_cover_position(self, index: int, position: int) -> bool:
+        """Move a cover to a position (0 closed - 100 open)."""
+        await self._publish(
+            {
+                "req_type": HubRequestType.ACTION,
+                "req_sub_type": 3,
+                "obj_id": self._id_for_index(COVER, index),
+                "act_type": 52,
+                "act_params": [round(position * _HUB_POSITION_MAX / 100)],
+            }
+        )
+        return True
+
+    async def set_light_brightness(self, index: int, brightness: int) -> bool:
+        """Turn on a dimmable light at a brightness (0-255)."""
+        await self._publish(
+            {
+                "req_type": HubRequestType.ACTION,
+                "req_sub_type": 3,
+                "obj_id": self._id_for_index(LIGHT, index),
+                "act_type": 11,
+                "act_params": [brightness, -1],
+            }
+        )
+        return True
+
     async def set_clima_status(self, index: int, action: str, temp: float = 0) -> bool:
         """Set clima status."""
         element_id = self._id_for_index(CLIMATE, index)
 
         if action in ("auto", "man", "on"):
-            _LOGGER.debug(
-                "[%s] Clima action '%s' is not supported by the Hub protocol, ignoring",
-                self._logging,
-                action,
+            if action == "on":
+                clima_val = cast("list[list[Any]]", self._devices[CLIMATE][index].val)
+                action = "auto" if clima_val[0][3] == "A" else "man"
+            await self._publish(
+                {
+                    "req_type": HubRequestType.ACTION,
+                    "req_sub_type": 3,
+                    "obj_id": element_id,
+                    "act_type": 13,
+                    "act_params": [_CLIMA_AUTO if action == "auto" else _CLIMA_MANUAL],
+                }
             )
             return True
 
