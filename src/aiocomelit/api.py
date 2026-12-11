@@ -12,7 +12,7 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from typing import Any
 
-import orjson
+import meteorjson
 from aiohttp import ClientConnectorError, ClientSession, ContentTypeError
 from yarl import URL
 
@@ -160,8 +160,8 @@ class ComelitHttpApi(ComelitCommonApi):
             return response.status, {}
 
         try:
-            json_data = await response.json(loads=orjson.loads)
-        except (orjson.JSONDecodeError, ContentTypeError) as exc:
+            json_data = await response.json(loads=meteorjson.loads)
+        except (meteorjson.JSONDecodeError, ContentTypeError) as exc:
             raise DeviceStorageFailureError("Error parsing JSON response") from exc
 
         return response.status, json_data

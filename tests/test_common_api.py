@@ -10,7 +10,7 @@ from http.cookies import SimpleCookie
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, Mock
 
-import orjson
+import meteorjson
 import pytest
 from aiohttp import ClientConnectorError, ContentTypeError, RequestInfo
 from multidict import CIMultiDict, CIMultiDictProxy
@@ -158,7 +158,7 @@ async def test_get_page_result_raises_on_json_parsing_errors(
     api = setup_api(ComeliteSerialBridgeApi, "127.0.0.1", 80, "1234", mock_session)
     get_page_result: GetPageResultMethod = call_private_async(api, "_get_page_result")
 
-    # Test orjson parsing error
+    # Test meteorjson parsing error
     set_private_attr(
         api,
         "_session",
@@ -167,7 +167,7 @@ async def test_get_page_result_raises_on_json_parsing_errors(
                 return_value=AsyncMock(
                     status=HTTPStatus.OK,
                     json=AsyncMock(
-                        side_effect=orjson.JSONDecodeError("bad json", "{}", 0)
+                        side_effect=meteorjson.JSONDecodeError("bad json", "{}", 0)
                     ),
                 )
             )
