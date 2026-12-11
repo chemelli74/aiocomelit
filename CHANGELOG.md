@@ -1,5 +1,20 @@
 # Changelog
 
+## v3.0.3 (2026-12-11)
+
+### Bug fixes
+
+- Replace orjson with meteorjson ([`6e19994`](https://github.com/chemelli74/aiocomelit/commit/6e19994920a7c1fe261959df03e174112ed744e7))
+
+
+### Build system
+
+- Anchor the uv version lookup in pyproject.toml ([`1f14445`](https://github.com/chemelli74/aiocomelit/commit/1f14445da131387a2d2ab99f8a66a5a5552f199f))
+- Make cleanup scripts safer to run ([`fe492a9`](https://github.com/chemelli74/aiocomelit/commit/fe492a9cc3448adad049c7cc600d2e0c7e54f664))
+- Stop grouping python dependency bumps ([`1670297`](https://github.com/chemelli74/aiocomelit/commit/1670297175dd10b7b1c966d789b2d4ca635a54f0))
+- Set minimum versions for unversioned dependencies ([`7d69159`](https://github.com/chemelli74/aiocomelit/commit/7d6915960bc6e40e487dc5ef8130248d666c7435))
+
+
 ## v3.0.2 (2026-11-02)
 
 ### Bug fixes
