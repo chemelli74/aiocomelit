@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
-import orjson
+import meteorjson
 import pytest
 from aiohttp import ClientSession
 from aioresponses import aioresponses
@@ -121,6 +121,6 @@ def fixture_loader() -> Callable[[str], dict[str, JsonValue]]:
 
     def _load(name: str) -> dict[str, JsonValue]:
         fixture_path = Path(__file__).parent / "fixtures" / f"{name}.json"
-        return cast("dict[str, JsonValue]", orjson.loads(fixture_path.read_bytes()))
+        return cast("dict[str, JsonValue]", meteorjson.loads(fixture_path.read_bytes()))
 
     return _load
