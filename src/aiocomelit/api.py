@@ -205,7 +205,7 @@ class ComelitHttpApi(ComelitCommonApi):
         if host_type == BRIDGE:
             _, reply_json = await self._get_page_result("login.json")
             _LOGGER.debug("[%s] Login reply: %s", self._logging, reply_json)
-            logged = reply_json["domus"] != "000000000000"
+            logged = bool(reply_json["domus"] != "000000000000")
         else:
             # For VEDO system with newer firmware, login.json is reporting logged=0
             # even if the session is active, so we check the area_stat.json instead
@@ -213,7 +213,7 @@ class ComelitHttpApi(ComelitCommonApi):
                 f"user/{self._vedo_url_suffix}area_stat.json"
             )
             _LOGGER.debug("[%s] Login reply: %s", self._logging, reply_json)
-            logged = reply_json["logged"] == 1
+            logged = bool(reply_json["logged"] == 1)
 
         return logged
 
