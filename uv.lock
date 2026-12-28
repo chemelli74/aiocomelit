@@ -30,8 +30,8 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "aioresponses" },
-    { name = "colorlog" },
+    { name = "aioresponses", specifier = ">=0.7.9" },
+    { name = "colorlog", specifier = ">=6.12.0" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
     { name = "pytest-anyio" },
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },

@@ -34,8 +34,8 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "aioresponses",
-    "colorlog",
+    "aioresponses>=0.7.9",
+    "colorlog>=6.12.0",
     "pytest>=9.2.0,<10",
     "pytest-anyio",
     "pytest-cov>=7.1.0,<8",
@@ -128,5 +128,5 @@ where = ["src"]
 include = ["aiocomelit*"]
 
 [build-system]
-requires = ["setuptools>=84.2.1", "wheel"]
+requires = ["setuptools>=84.2.1", "wheel>=0.48.0"]
 build-backend = "setuptools.build_meta"
