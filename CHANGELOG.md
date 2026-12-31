@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.0.4 (2026-12-31)
+
+### Bug fixes
+
+- Update dependency @commitlint/config-conventional to ^21.3.0 ([`c32c976`](https://github.com/chemelli74/aiocomelit/commit/c32c976fef8b4d2936b53e258a81fb09cad2ab57))
+
+
+### Build system
+
+- Bump npm ranges along with the lock file ([`948f9b9`](https://github.com/chemelli74/aiocomelit/commit/948f9b9f3f37f045406b603f9b7b9e99e0d11ff0))
+- Keep devcontainer-lock.json up to date ([`3196542`](https://github.com/chemelli74/aiocomelit/commit/319654213107eb94750e4693a8f0e8de14705146))
+- Add lower bounds to all dependencies ([`136daed`](https://github.com/chemelli74/aiocomelit/commit/136daed39059e41f484907b1eb0ec111135bd14b))
+
+
 ## v3.0.3 (2026-12-11)
 
 ### Bug fixes

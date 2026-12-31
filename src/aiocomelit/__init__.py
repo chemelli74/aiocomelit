@@ -3,7 +3,7 @@
 
 """aiocomelit library."""
 
-__version__ = "3.0.3"
+__version__ = "3.0.4"
 
 from .api import ComelitDeviceObject, ComelitVedoAreaObject, ComelitVedoZoneObject
 from .devices.bridge import ComeliteSerialBridgeApi
